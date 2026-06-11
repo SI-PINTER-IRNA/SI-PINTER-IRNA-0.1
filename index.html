@@ -49,10 +49,8 @@
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased">
 
-  <!-- SAKLAR DEPLOYMENT (KONFIGURASI) -->
+  <!-- SAKLAR DEPLOYMENT (KONFIGURASI BAWAAN) -->
   <script>
-    // UBAH IS_PREVIEW KE false JIKA AKAN DI-DEPLOY KE APPS SCRIPT / GITHUB
-    const IS_PREVIEW = true; 
     const DEFAULT_GAS_URL = ""; 
     const DEFAULT_SPREADSHEET_URL = "";
   </script>
@@ -502,8 +500,8 @@
                 <div class="bg-amber-50 border border-amber-200 p-4 rounded-xl text-amber-900 text-xs flex gap-3">
                   <span class="text-lg text-amber-500"><i class="fa-solid fa-triangle-exclamation"></i></span>
                   <div>
-                    <p class="font-bold">Informasi Mode Preview</p>
-                    <p class="mt-0.5">Secara bawaan, aplikasi berada dalam <strong>Mode Preview (IS_PREVIEW = true)</strong>. Semua data Anda akan disimpan di memori internal browser untuk sementara waktu. Ubah setelan di bawah ini dan integrasikan dengan GAS WebApp jika ingin menyinkronkan data secara nyata.</p>
+                    <p class="font-bold">Informasi Mode Penyimpanan</p>
+                    <p class="mt-0.5">Secara bawaan, aplikasi berjalan di <strong>Mode Preview (RAM Browser)</strong>. Jika Anda memasukkan dan menyimpan URL Apps Script di bawah ini, data lama dan baru akan secara otomatis tersinkronisasi ke Google Spreadsheet secara terus-menerus.</p>
                   </div>
                 </div>
 
@@ -515,19 +513,25 @@
                   </div>
 
                   <div>
-                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">URL Google Apps Script Deployment (Hanya jika diakses eksternal, misal GitHub)</label>
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">URL Google Apps Script Deployment (Web App URL)</label>
                     <input type="text" id="input-gas-url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
-                    <p class="text-[10px] text-slate-400 mt-1">Tidak perlu diisi jika Anda mengakses aplikasi ini langsung melalui tautan Web App bawaan Apps Script.</p>
+                    <p class="text-[10px] text-slate-400 mt-1">Masukkan URL Web App dari deployment Google Apps Script Anda untuk melangsungkan koneksi database.</p>
                   </div>
 
-                  <div class="flex items-center gap-3 bg-slate-50 p-4 rounded-xl border border-slate-100">
-                    <div class="flex-1">
+                  <div class="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-4">
+                    <div>
                       <p class="text-xs font-bold text-slate-700">Status Penyimpanan Aktif</p>
                       <p class="text-[10px] text-slate-400 mt-0.5" id="sync-status-text">Sedang menggunakan RAM Browser (Mode Demo Preview)</p>
                     </div>
-                    <button onclick="saveSyncSettings()" class="px-5 py-2 bg-teal-600 text-white font-semibold text-xs rounded-lg hover:bg-teal-500 transition-colors">
-                      <i class="fa-solid fa-cloud-arrow-up mr-1"></i> Tautkan Cloud
-                    </button>
+
+                    <div class="flex flex-col sm:flex-row gap-2">
+                      <button onclick="saveSyncSettings()" class="flex-1 px-5 py-2.5 bg-teal-600 text-white font-bold text-xs rounded-xl hover:bg-teal-500 transition-all shadow-md flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-cloud-arrow-up text-sm"></i> Simpan & Tautkan Cloud
+                      </button>
+                      <button onclick="disconnectCloud()" class="px-5 py-2.5 bg-red-600 text-white font-bold text-xs rounded-xl hover:bg-red-500 transition-all shadow-md flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-link-slash text-sm"></i> Putuskan Tautan (Logout URL)
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -555,19 +559,22 @@
 
   <!-- SCRIPT UTAMA KORPORAT / DUMMY REPLIKA DATABASE JIKA PREVIEW -->
   <script>
-    // --- DATABASE MEMORI LOKAL JIKA IS_PREVIEW = true ---
+    // --- DATABASE MEMORI LOKAL JIKA DIALAHKAN KE PREVIEW ---
     let db_pasien = [];
     let db_handover = [];
     let currentUser = null;
 
-    // Deteksi apakah aplikasi berjalan di dalam sandbox Google Apps Script
+    // Deteksi apakah aplikasi berjalan secara native di dalam sandbox Google Apps Script
     const isNativeGAS = (typeof google !== 'undefined' && google.script && google.script.run);
 
-    // Load URL konfigurasi dari LocalStorage jika ada
+    // Load URL konfigurasi cloud dari LocalStorage jika ada (Kredensial Persisten)
     let currentGasUrl = localStorage.getItem('gas_url') || DEFAULT_GAS_URL;
     let currentSpreadsheetUrl = localStorage.getItem('spreadsheet_url') || DEFAULT_SPREADSHEET_URL;
+    
+    // Switcher Mode Preview secara dinamis berdasarkan keberadaan konfigurasi cloud yang aktif
+    let isPreviewMode = (localStorage.getItem('use_cloud') === 'true' && currentGasUrl) ? false : true;
 
-    // Data Dummy Awal
+    // Data Dummy Awal (Fallback)
     const dummyPasien = [
       { id_pasien: "P-101", no_rm: "RM-1024", nama_pasien: "Tn. Ahmad Subarjo", ruangan: "IRNA CENDANA", no_bed: "3", dpjp: "dr. Hermawan, Sp.PD", dokter_lain: "dr. Bella", tgl_masuk: "2026-05-28T09:00", tgl_keluar: "", status_akhir: "Aktif", diagnosis: "CKD Stage V + Hypertensive Heart Disease" },
       { id_pasien: "P-102", no_rm: "RM-8842", nama_pasien: "Ny. Suminah", ruangan: "IRNA CENDANA", no_bed: "12", dpjp: "dr. Sanusi, Sp.B", dokter_lain: "dr. Rizal", tgl_masuk: "2026-05-29T11:30", tgl_keluar: "", status_akhir: "Aktif", diagnosis: "Post-op Appendectomy Hari Ke-2" },
@@ -588,7 +595,7 @@
 
     // --- INISIALISASI APLIKASI ---
     window.onload = function() {
-      // Set value form input sinkronisasi dari LocalStorage
+      // Set value form input sinkronisasi dari LocalStorage agar tetap terisi jika di-reload
       document.getElementById('input-gas-url').value = currentGasUrl;
       document.getElementById('input-spreadsheet-url').value = currentSpreadsheetUrl;
       
@@ -656,12 +663,12 @@
     // --- SINKRONISASI UPDATE STATUS TEXT ---
     function updateSyncStatusText() {
       const syncStatus = document.getElementById('sync-status-text');
-      if (IS_PREVIEW) {
+      if (isPreviewMode) {
         syncStatus.innerHTML = `<span class="text-amber-600 font-bold"><i class="fa-solid fa-hard-drive"></i> Mode Preview (RAM Browser)</span>`;
       } else if (isNativeGAS) {
         syncStatus.innerHTML = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-cloud"></i> Terhubung Langsung (GAS Native)</span>`;
       } else if (currentGasUrl) {
-        syncStatus.innerHTML = `<span class="text-teal-600 font-bold"><i class="fa-solid fa-network-wired"></i> Terhubung Eksternal (API Fetch)</span>`;
+        syncStatus.innerHTML = `<span class="text-teal-600 font-bold"><i class="fa-solid fa-network-wired"></i> Terhubung Eksternal (API Web App)</span>`;
       } else {
         syncStatus.innerHTML = `<span class="text-red-500 font-bold"><i class="fa-solid fa-ban"></i> Offline / Belum Terkonfigurasi</span>`;
       }
@@ -746,25 +753,60 @@
       }
     }
 
-    // --- SAVE SYNC SETTINGS ---
+    // --- SAVE SYNC SETTINGS (MENYIMPAN & MENYINKRONKAN OTOMATIS) ---
     function saveSyncSettings() {
       const gasUrlVal = document.getElementById('input-gas-url').value.trim();
       const sheetUrlVal = document.getElementById('input-spreadsheet-url').value.trim();
 
+      if (!gasUrlVal) {
+        showToast("Gagal: URL Google Apps Script wajib diisi!", "error");
+        return;
+      }
+
+      // Simpan di LocalStorage agar tidak hilang meskipun browser ditutup / mati
       localStorage.setItem('gas_url', gasUrlVal);
       localStorage.setItem('spreadsheet_url', sheetUrlVal);
+      localStorage.setItem('use_cloud', 'true');
+
       currentGasUrl = gasUrlVal;
       currentSpreadsheetUrl = sheetUrlVal;
+      isPreviewMode = false; // Nonaktifkan mode preview lokal
 
-      showToast("Konfigurasi tautan eksternal berhasil disimpan!", "success");
+      showToast("Konfigurasi disimpan! Memulai sinkronisasi data cloud...", "success");
       updateSyncStatusText();
+      
+      // Langsung lakukan sinkronisasi data dari Google Spreadsheet saat itu juga
+      refreshData();
+    }
+
+    // --- DISCONNECT / LOGOUT CLOUD URL ---
+    function disconnectCloud() {
+      const confirmDisconnect = confirm("Apakah Anda yakin ingin memutuskan sambungan Cloud Spreadsheet?\nAplikasi akan dikembalikan ke Mode Preview (Penyimpanan Lokal Browser) dan URL konfigurasi akan dihapus.");
+      if (!confirmDisconnect) return;
+
+      // Hapus permanen hanya saat diperintah logout URL
+      localStorage.removeItem('gas_url');
+      localStorage.removeItem('spreadsheet_url');
+      localStorage.setItem('use_cloud', 'false');
+
+      currentGasUrl = "";
+      currentSpreadsheetUrl = "";
+      document.getElementById('input-gas-url').value = "";
+      document.getElementById('input-spreadsheet-url').value = "";
+
+      isPreviewMode = true; // Kembali ke penyimpanan ram lokal browser
+      updateSyncStatusText();
+      
+      // Ambil kembali data fallback lokal
+      refreshData();
+      showToast("Tautan Cloud diputuskan. Kembali menggunakan data lokal.", "info");
     }
 
     // --- REFRESH SEMUA DATA & VIEW ---
     function refreshData() {
       if (!currentUser) return;
 
-      if (IS_PREVIEW) {
+      if (isPreviewMode) {
         // Render dari database lokal browser
         renderBedMap();
         renderActivePatients();
@@ -1087,7 +1129,7 @@
         diagnosis: document.getElementById('reg-diagnosis').value.trim()
       };
 
-      if (IS_PREVIEW) {
+      if (isPreviewMode) {
         // Simpan ke Lokal
         db_pasien.push(newPatient);
         localStorage.setItem('db_pasien', JSON.stringify(db_pasien));
@@ -1150,7 +1192,7 @@
       now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
       const tglKeluar = now.toISOString().slice(0, 16);
 
-      if (IS_PREVIEW) {
+      if (isPreviewMode) {
         // Proses Lokal
         const patientIndex = db_pasien.findIndex(p => p.id_pasien === idPasien);
         if (patientIndex !== -1) {
@@ -1281,7 +1323,7 @@
         r_recommendation: document.getElementById('ho-sbar-r').value.trim()
       };
 
-      if (IS_PREVIEW) {
+      if (isPreviewMode) {
         // Simpan Lokal
         db_handover.push(newHandover);
         localStorage.setItem('db_handover', JSON.stringify(db_handover));
